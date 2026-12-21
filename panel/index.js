@@ -19,7 +19,7 @@ function createPanel(root, editor) {
     } catch (_) { /* 无本机历史 */ }
     const selectedPlatforms = () => [...root.querySelectorAll('[data-platform]:checked')].map(input => input.dataset.platform);
     const options = () => ({ sourceType: el('source-type').value, block: el('block').value,
-        quality: el('quality').value, fallbackQuality: el('fallback-quality').value });
+        quality: el('quality').value, pngLevel: el('png-level').value, jpgQuality: el('jpg-quality').value });
     const escape = value => String(value == null ? '' : value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
     const configured = (row, platforms) => platforms.some(id => Object.prototype.hasOwnProperty.call(row.meta.platformSettings || {}, id));
     function notice(text, error = false) {
@@ -86,7 +86,8 @@ function createPanel(root, editor) {
         el('jpg-count').textContent = jpg; el('covered-count').textContent = covered;
         el('configured-count').textContent = own;
         el('selection-summary').textContent = '勾选 ' + checked + ' 项 · 可配置 ' + applicable + ' 项 · 可移除 ' + removable + ' 项';
-        el('apply').disabled = state.busy || !state.scanned || !platforms.length || !applicable;
+        const valid = preview();
+        el('apply').disabled = state.busy || !state.scanned || !platforms.length || !applicable || !valid;
         el('remove').disabled = state.busy || !state.scanned || !platforms.length || !removable;
         el('remove-directory').disabled = state.busy || !state.scanned || !platforms.length || !own;
         let available = 0, selected = 0;
@@ -129,15 +130,23 @@ function createPanel(root, editor) {
         el('next-page').disabled = state.busy || state.page >= pages - 1;
         el('empty').hidden = filtered.length > 0;
         el('empty').textContent = !state.scanned ? '先检索，查看将配置的图集和碎图。' : '当前条件下没有资源。';
-        updateSelection(platforms); preview();
+        updateSelection(platforms);
     }
     function preview() {
+        const output = el('format-preview');
         try {
             const opts = options();
-            const image = config.formatsFor({ kind: 'jpg' }, opts).map(item => item.name).join(' + ');
-            const atlas = config.formatsFor({ kind: 'atlas' }, opts).map(item => item.name).join(' + ');
-            el('format-preview').textContent = '图集 / PNG：' + atlas + '　　JPG：' + image;
-        } catch (error) { el('format-preview').textContent = error.message; }
+            const [astc, png] = config.formatsFor({ kind: 'atlas' }, opts);
+            const jpg = config.formatsFor({ kind: 'jpg' }, opts)[1];
+            output.textContent = config.formatLabel(astc) + '　　图集 / PNG 回退为 ' +
+                config.formatLabel(png) + '　　独立 JPG 回退质量 ' + jpg.quality;
+            output.classList.remove('warning');
+            return true;
+        } catch (error) {
+            output.textContent = error.message;
+            output.classList.add('warning');
+            return false;
+        }
     }
     async function scan(loadRoots) {
         if (state.busy) return;
@@ -225,7 +234,10 @@ function createPanel(root, editor) {
     el('recent').addEventListener('click', event => { const button = event.target.closest('[data-recent]'); if (button && !state.busy) { state.roots = [recent[Number(button.dataset.recent)]]; invalidate(); scan(); } });
     el('platforms').addEventListener('change', () => { state.page = 0; renderRows(); });
     el('source-type').addEventListener('change', () => { invalidate(); notice('图片筛选已改变，请重新检索。'); });
-    for (const id of ['block', 'quality', 'fallback-quality']) el(id).addEventListener('change', preview);
+    for (let level = 0; level <= 9; level++) el('png-level').add(new Option(level + ' 级', String(level)));
+    el('png-level').value = '9';
+    for (const id of ['block', 'quality', 'png-level']) el(id).addEventListener('change', () => updateSelection());
+    el('jpg-quality').addEventListener('input', () => updateSelection());
     el('keyword').addEventListener('input', () => { clearTimeout(filterTimer); filterTimer = setTimeout(() => { state.page = 0; renderRows(); }, 100); });
     for (const id of ['configured-only', 'show-covered']) el(id).addEventListener('change', () => { state.page = 0; renderRows(); });
     el('previous-page').addEventListener('click', () => { if (state.page > 0) { state.page--; renderRows(); } });

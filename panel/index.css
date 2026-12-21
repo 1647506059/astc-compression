@@ -39,7 +39,8 @@ label input[type="checkbox"] { margin: 0 6px 0 0; }
 .inline-options { display: flex; align-items: center; }
 .inline-options > label:not(:last-child) { margin-right: 15px; }
 .source-label { margin-left: auto; }
-#fallback-quality { width: 62px; }
+#jpg-quality { width: 68px; }
+#jpg-quality:invalid { border-color: #edb1aa; }
 .format-preview { color: #94afd0; margin-left: 70px; font-size: 11px; }
 .stats { display: flex; flex-wrap: wrap; padding: 11px 18px; background: #2c3139; border-bottom: 1px solid #424955; }
 .stats span { color: #aab3c1; margin-right: 24px; }

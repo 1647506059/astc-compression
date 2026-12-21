@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { planRecords, formatsFor, platformSummary, normalizeUrl } = require('../lib/texture-config');
 const { createService } = require('../lib/asset-service');
 
-const defaults = { block: '6x6', quality: 'medium', fallbackQuality: 80, sourceType: 'all' };
+const defaults = { block: '6x6', quality: 'medium', pngLevel: 9, jpgQuality: 80, sourceType: 'all' };
 const clone = value => JSON.parse(JSON.stringify(value));
 function asset(url, meta = {}) {
     return { url: 'db://assets/' + url, uuid: url, inScope: true,
@@ -75,8 +75,40 @@ test('PNG/图集保留透明回退，JPG 使用 JPG 回退；拒绝非法压缩�
     assert.equal(formatsFor({ kind: 'jpg' }, defaults)[1].name, 'jpg');
     assert.equal(formatsFor({ kind: 'jpg' }, defaults)[0].name, 'astc_6x6');
     assert.throws(() => formatsFor({ kind: 'png' }, { ...defaults, block: '99x99' }), /无效/);
-    assert.throws(() => formatsFor({ kind: 'png' }, { ...defaults, fallbackQuality: 101 }), /0–100/);
-    assert.throws(() => formatsFor({ kind: 'png' }, { ...defaults, fallbackQuality: '' }), /0–100/);
+    for (const pngLevel of [10, 100, -1, 4.5, '', ' ', null, undefined]) {
+        assert.throws(() => formatsFor({ kind: 'png' }, { ...defaults, pngLevel }), /0–9/);
+    }
+    for (const jpgQuality of [0, 101, 1.5, '', ' ', null, undefined]) {
+        assert.throws(() => formatsFor({ kind: 'jpg' }, { ...defaults, jpgQuality }), /1–100/);
+    }
+});
+
+test('PNG 和图集的十档压缩级别独立于 JPG 质量和 ASTC 编码质量', () => {
+    for (let level = 0; level <= 9; level++) {
+        const options = { ...defaults, block: '4x4', quality: 'thorough', pngLevel: String(level), jpgQuality: '100' };
+        for (const kind of ['atlas', 'png']) {
+            assert.deepEqual(formatsFor({ kind }, options), [
+                { name: 'astc_4x4', quality: 'thorough' }, { name: 'png', quality: level * 10 },
+            ]);
+        }
+        assert.deepEqual(formatsFor({ kind: 'jpg' }, options)[1], { name: 'jpg', quality: 100 });
+    }
+    assert.equal(formatsFor({ kind: 'jpg' }, { ...defaults, jpgQuality: '1' })[1].quality, 1);
+});
+
+test('混合批量配置先校验再写入，PNG 旧值 100 可修复且 JPG 仍能使用 100', async () => {
+    const old = { minigame: { formats: [{ name: 'png', quality: 100 }] } };
+    const db = mockDb([asset('a/ui.pac', { platformSettings: old }), asset('b.jpg')]);
+    const service = createService(db.db);
+    const { rows } = await service.scan(['db://assets'], defaults);
+    const summary = () => platformSummary(db.assets[0].meta, ['minigame'])[0].text;
+    assert.match(summary(), /100 无效/);
+    await assert.rejects(service.write(rows, ['minigame'], { ...defaults, jpgQuality: 0 }, 'apply'), /1–100/);
+    assert.equal(db.writes.length, 0);
+    const result = await service.write(rows, ['minigame'], { ...defaults, jpgQuality: 100 }, 'apply');
+    assert.equal(result.changed, 2);
+    assert.match(summary(), /9 级（参数 90）/);
+    assert.deepEqual(db.assets[1].meta.platformSettings.minigame.formats[1], { name: 'jpg', quality: 100 });
 });
 
 test('区分平台本身配置和继承默认配置', () => {
