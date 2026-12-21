@@ -4,7 +4,7 @@ const { planRecords, formatsFor, platformSummary, normalizeUrl, dimensions } = r
 const { createService } = require('../lib/asset-service');
 const { forEachLimit } = require('../lib/async-work');
 
-const defaults = { block: '6x6', quality: 'medium', fallbackQuality: 80, sourceType: 'all' };
+const defaults = { block: '6x6', quality: 'medium', pngQuality: 80, jpgQuality: 80, sourceType: 'all' };
 const clone = value => JSON.parse(JSON.stringify(value));
 function asset(name, options = {}) {
     const atlas = /\.pac$/i.test(name);
@@ -105,8 +105,44 @@ test('多个图集暂停自动归属，显式选中单个图集仍可操作', as
 test('PNG/图集保留 PNG 回退，JPG 使用 JPG 回退，拒绝非法参数', () => {
     for (const kind of ['png', 'atlas']) assert.equal(formatsFor({ kind }, defaults)[1].name, 'png');
     assert.equal(formatsFor({ kind: 'jpg' }, defaults)[1].name, 'jpg');
-    for (const value of ['', -1, 101, 1.1]) assert.throws(() => formatsFor({ kind: 'png' }, { ...defaults, fallbackQuality: value }), /0–100/);
+    for (const value of ['', ' ', null, undefined, false, -1, 91, 100, 1.1]) {
+        for (const kind of ['png', 'atlas']) assert.throws(() => formatsFor({ kind }, { ...defaults, pngQuality: value }), /0–90/);
+    }
+    for (const value of ['', ' ', null, undefined, true, 0, 101, 1.1]) {
+        assert.throws(() => formatsFor({ kind: 'jpg' }, { ...defaults, jpgQuality: value }), /1–100/);
+    }
+    assert.equal(formatsFor({ kind: 'png' }, { ...defaults, pngQuality: '0' })[1].quality, 0);
+    assert.equal(formatsFor({ kind: 'jpg' }, { ...defaults, jpgQuality: '1' })[1].quality, 1);
     assert.throws(() => formatsFor({ kind: 'png' }, { ...defaults, block: '99x99' }), /无效/);
+});
+
+test('混合批量应用在预设和 Meta 写入前拒绝无效回退参数', async () => {
+    const db = mockEditor([asset('a.jpg'), asset('b.png')]);
+    const service = createService(db.editor), { rows } = await service.scan(['db://assets']);
+    await assert.rejects(service.write(rows, ['miniGame'], { ...defaults, pngQuality: 100 }, 'apply'), /0–90/);
+    await assert.rejects(service.write(rows, ['miniGame'], { ...defaults, jpgQuality: 0 }, 'apply'), /1–100/);
+    assert.equal(db.profileWrites.length, 0);
+    assert.equal(db.writes.length, 0);
+});
+
+test('修复 PNG 旧值 100 时同步平台覆盖，保留共享预设和独立 JPG 的 100', async () => {
+    const old = clone(shared);
+    old.options.miniGame.png.quality = old.overwrite.wechatgame.png.quality = 100;
+    const db = mockEditor([asset('a.png', { userData: compressed('old') }), asset('ui/a.pac'), asset('ui/a.jpg'),
+        asset('b.jpg'), asset('untouched.png', { userData: compressed('old') })], { old });
+    const service = createService(db.editor), { rows } = await service.scan(['db://assets']);
+    const selected = rows.filter(row => row.uuid !== 'untouched.png');
+    assert.match(platformSummary(selected.find(row => row.uuid === 'a.png'), ['miniGame'])[0].text, /100.*重新应用/);
+    const options = { ...defaults, pngQuality: '90', jpgQuality: '100', quality: 'thorough' };
+    assert.equal((await service.write(selected, ['miniGame'], options, 'apply')).changed, 3);
+    for (const id of ['a.png', 'ui/a.pac']) {
+        assert.deepEqual(db.preset(id).options.miniGame, { astc_6x6: { quality: 'thorough' }, png: { quality: 90 } });
+    }
+    assert.equal(db.preset('a.png').overwrite.wechatgame.png.quality, 90);
+    assert.equal(db.preset('b.jpg').options.miniGame.jpg.quality, 100);
+    assert.deepEqual(db.preset('untouched.png'), old);
+    assert.deepEqual(db.preset('a.png').options.web, old.options.web);
+    assert.equal((await service.write(selected, ['miniGame'], options, 'apply')).changed, 0);
 });
 
 test('路径限制在 assets 并归一化图片子资源 URL', () => {

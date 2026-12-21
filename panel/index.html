@@ -6,7 +6,10 @@
     </section>
     <section class="settings">
         <div class="setting-line"><span class="field-label">目标平台</span><div id="platforms" class="inline-options"></div><label class="source-label">源图片<select id="source-type"><option value="all">PNG + JPG / JPEG</option><option value="png">仅 PNG</option><option value="jpg">仅 JPG / JPEG</option></select></label></div>
-        <div class="setting-line"><span class="field-label">压缩方案</span><label>ASTC 块<select id="block"><option value="4x4">4 × 4 · 8 bpp</option><option value="6x6" selected>6 × 6 · 3.56 bpp</option><option value="8x8">8 × 8 · 2 bpp</option></select></label><label>编码质量<select id="quality"><option value="fast">快速</option><option value="medium" selected>均衡</option><option value="thorough">精细</option></select></label><label>回退图质量<input id="fallback-quality" type="number" min="0" max="100" value="80"></label></div>
+        <div class="setting-line"><span class="field-label">压缩方案</span><label>ASTC 块<select id="block"><option value="4x4">4 × 4 · 8 bpp</option><option value="6x6" selected>6 × 6 · 3.56 bpp</option><option value="8x8">8 × 8 · 2 bpp</option></select></label><label>编码质量<select id="quality"><option value="fast">快速</option><option value="medium" selected>均衡</option><option value="thorough">精细</option></select></label>
+            <label title="用于 PNG 和自动图集">PNG 回退参数<input id="png-quality" type="number" min="0" max="90" step="1" value="80" required></label>
+            <label title="仅用于独立 JPG/JPEG">JPG 回退质量<input id="jpg-quality" type="number" min="1" max="100" step="1" value="80" required></label>
+        </div>
         <div id="format-preview" class="format-preview"></div>
     </section>
     <div class="stats"><span>待配图集 <b id="atlas-count">0</b></span><span>PNG 碎图 <b id="png-count">0</b></span><span>JPG 碎图 <b id="jpg-count">0</b></span><span>跟随图集 <b id="covered-count">0</b></span><span>已有平台配置 <b id="configured-count">0</b></span></div>
